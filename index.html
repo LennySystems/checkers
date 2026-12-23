@@ -18,7 +18,10 @@
        box-shadow:0 20px 60px #0008,0 0 0 10px #22313f,0 0 0 12px #3a4d5f}
   .board{position:absolute;inset:0;display:grid;grid-template:repeat(8,1fr)/repeat(8,1fr);
        border-radius:6px;overflow:hidden}
-  .sq{position:relative}
+  .sq{position:relative;border:0;padding:0;margin:0;font:inherit;color:inherit;display:block;width:100%;height:100%}
+  button.sq:focus-visible{outline:4px solid #7fd3ff;outline-offset:-4px;z-index:1}
+  .typed{display:flex;gap:6px} .typed input{width:9em;font:inherit;color:var(--text);background:#0e1822;
+    border:1px solid #3a4d5f;border-radius:8px;padding:6px 8px}
   .sq.l{background:var(--light)} .sq.d{background:var(--dark)}
   .sq.last{background:var(--last)}
   .sq.target::after{content:"";position:absolute;inset:36%;border-radius:50%;background:var(--hint);opacity:.85;
@@ -78,22 +81,22 @@
   /* narrow or tall windows: board on top, compact panel below, right side kept clear for the camera */
   @media (max-aspect-ratio: 13/10){
     body{flex-direction:column;gap:10px;padding:10px;justify-content:flex-start}
-    .board-wrap{width:min(92vw,calc(100vh - 185px))}
-    .panel{width:min(92vw,calc(100vh - 185px));padding:8px 14px;padding-right:28%;
+    .board-wrap{width:min(92vw,calc(100vh - 225px))}
+    .panel{width:min(92vw,calc(100vh - 225px));padding:8px 14px;padding-right:28%;
       display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
     h1{font-size:18px} .sub,.rules,.moves,label{display:none}
     .status{font-size:15px;min-height:0;flex:1 1 60%}
     .score{margin:0;gap:6px} .score div{padding:3px 8px;font-size:14px;white-space:nowrap} .score b{display:inline;font-size:16px;margin-left:4px}
-    .row{margin:0;gap:6px} select,button{padding:4px 8px;font-size:14px}
+    .row{margin:0;gap:6px} select,button{padding:4px 8px;font-size:14px} .typed input{padding:3px 6px;font-size:14px;width:11em}
   }
 </style>
 </head>
 <body>
-<div class="board-wrap"><div class="board" id="board"></div><div class="pieces" id="pieces"></div></div>
+<div class="board-wrap"><div class="board" id="board" role="group" aria-label="Checkers board, squares 1 to 32"></div><div class="pieces" id="pieces"></div></div>
 <div class="panel">
   <h1>Checkers</h1>
   <p class="sub">Built live by Lenny Systems</p>
-  <div class="status" id="status"></div>
+  <div class="status" id="status" role="status" aria-live="polite"></div>
   <div class="score">
     <div><span class="dot" style="background:var(--you)"></span>You<b id="sYou">12</b></div>
     <div><span class="dot" style="background:var(--cpu)"></span>Computer<b id="sCpu">12</b></div>
@@ -105,6 +108,10 @@
     <button id="hint">Hint</button><button id="view">Flat</button><button id="sfx" title="Sound effects">🔊</button><button id="music" title="Music">🎵 off</button><button id="undo">Undo</button><button id="replayBtn">Replay</button>
     <select id="theme" title="Theme"><option value="slate">Slate</option><option value="walnut">Walnut</option><option value="forest">Forest</option><option value="neon">Neon</option></select><button id="new">New game</button>
   </div>
+  <form class="typed" id="typed" autocomplete="off">
+    <input id="typedMove" aria-label="Type a move, for example 22-17 or 26x17x10" placeholder="Type a move: 22-17">
+    <button type="submit">Go</button>
+  </form>
   <div class="replay" id="replay" hidden>
     <button id="rFirst" title="Start">⏮</button><button id="rPrev" title="Back one move">◀</button>
     <button id="rPlay" title="Play">⏵</button><button id="rNext" title="Forward one move">▶</button>
@@ -287,7 +294,7 @@ const sideName = t => (NAMES[document.body.dataset.theme] || NAMES.slate)[t === 
 function newGame() {
   board = initial(); ids = new Array(64).fill(0);
   let n = 0; for (let s = 0; s < 64; s++) if (board[s]) ids[s] = ++n;
-  turn = YOU; sel = -1; partial = []; history = []; quietPlies = 0; over = ""; lastMove = null; log = [];
+  turn = YOU; sel = -1; partial = []; history = []; quietPlies = 0; over = ""; lastMove = null; log = []; hint = null;
   $("level").disabled = twoP();
   note = twoP() ? "New two-player game. Red moves first." : "New game. Your move: pieces with a dashed ring can move.";
   buildPieces(); save(); render();
@@ -331,11 +338,22 @@ function commit(mv) {
   sound(mv.caps.length ? "capture" : "move", mv.caps.length);
   if (crowned) sound("crown");
   board = play(board, mv); lastMove = mv;
-  log.push(mv.path.map(num).join(mv.caps.length ? "x" : "-"));
+  const text = mv.path.map(num).join(mv.caps.length ? "x" : "-");
+  log.push(text);
+  if (!twoP() && turn === CPU) note = "Computer moved " + text + (crowned ? " and was crowned" : "") + ".";
   turn = -turn; sel = -1; partial = []; hint = null;
   checkEnd(); save(); render();
   if (over && !over.startsWith("Draw")) sound(over.startsWith("The computer") ? "lose" : "win");
   if (!over && !human()) setTimeout(cpuTurn, 350);
+}
+
+function squareLabel(V, s, movable, targets, here) {
+  const v = V.board[s], n = num(s);
+  if (!v) return `Square ${n}, empty` + (targets.has(s) ? ", can move here" : "") + (s === here ? ", jumping through" : "");
+  const owner = twoP() ? sideName(Math.sign(v)) : (v > 0 ? "your" : "computer");
+  let t = `Square ${n}, ${owner} ${Math.abs(v) === 2 ? "king" : "piece"}`;
+  if (s === sel) t += ", selected"; else if (sel < 0 && movable.has(s)) t += ", can move";
+  return t;
 }
 
 function checkEnd() {
@@ -381,6 +399,7 @@ function click(s) {
 function frame(k) { return k < history.length ? history[k] : { board, ids, lastMove }; }
 
 function render() {
+  const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.sq : undefined;
   const bd = $("board"); bd.innerHTML = "";
   const V = replay ? frame(replay.k) : { board, ids, lastMove };
   const moves = !replay && human() && !over ? legalMoves(board, turn) : [];
@@ -389,13 +408,19 @@ function render() {
   const movable = new Set(moves.map(m => m.path[0]));
   const lastSet = new Set(V.lastMove ? V.lastMove.path : []);
   const hintSet = new Set(hint && !replay ? hint.path : []);
+  const here = partial.length ? partial[partial.length-1] : -1;
   for (let s = 0; s < 64; s++) {
-    const d = document.createElement("div");
+    const d = document.createElement(dark(s) ? "button" : "div");
     d.className = "sq " + (dark(s) ? "d" : "l") + (lastSet.has(s) ? " last" : "") +
       (targets.has(s) ? " target" : "") + (hintSet.has(s) ? " hint" : "") + (movable.has(s) && partial.length === 0 ? " movable" : "");
-    d.onclick = () => click(s); bd.appendChild(d);
+    if (dark(s)) {
+      d.type = "button"; d.dataset.sq = s;
+      d.setAttribute("aria-label", squareLabel(V, s, movable, targets, here));
+      d.onclick = () => click(s);
+    } else d.setAttribute("aria-hidden", "true");
+    bd.appendChild(d);
   }
-  const here = partial.length ? partial[partial.length-1] : -1;
+  if (focused !== undefined) { const f = bd.querySelector(`[data-sq="${focused}"]`); if (f) f.focus(); }
   let you = 0, cpu = 0;
   const present = new Set(V.ids.filter(x => x));
   for (let id = 1; id <= 24; id++) { const el = $("pc" + id); if (el) el.classList.toggle("gone", !present.has(id)); }
@@ -416,7 +441,8 @@ function render() {
   $("rPlay").textContent = replay && replay.timer ? "⏸" : "⏵";
   if (replay) $("status").textContent = replay.k === 0 ? `Replay: start (${history.length} moves)` :
     `Replay: move ${replay.k} of ${history.length}, ${sideName(replay.k % 2 ? YOU : CPU)} ${log[replay.k - 1]}`;
-  else $("status").textContent = over || (human() ? (note || (forced ? who + ": you must capture." : who + ".")) : "Computer is thinking…");
+  else $("status").textContent = over || (human() ? (note && !note.startsWith("Computer moved") ? note
+      : (note ? note + " " : "") + (forced ? who + ": you must capture." : who + ".")) : "Computer is thinking…");
   note = "";
   const ml = $("moves"); ml.innerHTML = "";
   for (let i = 0; i < log.length; i += 2)
@@ -440,6 +466,24 @@ $("rPlay").onclick = () => {
   render();
 };
 $("rExit").onclick = () => { stopPlay(); replay = null; render(); };
+const SQ_OF = {}; for (let s = 0; s < 64; s++) if (dark(s)) SQ_OF[num(s)] = s;
+$("typed").onsubmit = e => {
+  e.preventDefault();
+  const raw = $("typedMove").value.trim();
+  if (replay || over || !human()) { note = "It isn't your turn to move."; render(); return; }
+  const nums = raw.split(/[^0-9]+/).filter(Boolean).map(Number);
+  if (nums.length < 2 || nums.some(n => SQ_OF[n] === undefined)) { note = `"${raw}" isn't a move. Type squares 1-32, like 22-17.`; render(); return; }
+  const path = nums.map(n => SQ_OF[n]), moves = legalMoves(board, turn);
+  let m = moves.filter(mv => mv.path.length === path.length && mv.path.every((x, i) => x === path[i]));
+  if (!m.length && path.length === 2)
+    m = moves.filter(mv => mv.path[0] === path[0] && mv.path[mv.path.length - 1] === path[1]);
+  if (m.length !== 1) {
+    note = m.length ? `More than one jump goes from ${nums[0]} to ${nums[1]}; type every square, like 26x17x10.`
+      : `${raw} isn't legal now.` + (moves[0].caps.length ? " You must capture." : "");
+    render(); return;
+  }
+  $("typedMove").value = ""; sel = -1; partial = []; hint = null; commit(m[0]);
+};
 $("new").onclick = () => { stopPlay(); replay = null; newGame(); };
 $("mode").onchange = () => { stopPlay(); replay = null; newGame(); };
 function setView(d3) {
@@ -469,7 +513,7 @@ $("undo").onclick = () => {
 $("level").onchange = save;
 function setTheme(t) {
   if (!NAMES[t]) t = "slate";
-  document.body.dataset.theme = t; $("theme").value = t;
+  document.body.dataset.theme = t; $("theme").value = t; hint = null;
   try { localStorage.setItem("checkers-theme", t); } catch (e) {}
   render();
 }

@@ -11,6 +11,8 @@ A checkers game in a single HTML file, built live on stream by Lenny Systems.
 - Four themes: Slate, Walnut, Forest and Neon.
 - A hint button that shows the best move for whoever is to play.
 - Replay: step through a game move by move, or play it back.
+- Playable by keyboard, screen reader or agent: each dark square is a labelled button,
+  and moves can be typed in standard notation (22-17, 26x17x10).
 - The game in progress survives a page reload (saved in the browser).
 - Undo, a move list, and a draw after 40 moves each without a capture or a man moving.
 
