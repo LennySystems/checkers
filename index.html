@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lenny Systems: Checkers</title>
+<style>
+  :root{
+    --bg:#0f1720; --panel:#16212d; --text:#e8edf2; --muted:#8a9bb0;
+    --light:#d9cbb0; --dark:#2f4858; --hint:#f2c14e; --last:#3f6b80;
+    --you:#e4572e; --you-rim:#9e3417; --cpu:#f3efe0; --cpu-rim:#a39c86;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:radial-gradient(circle at 30% 20%,#1b2a38,var(--bg));
+       color:var(--text);font:16px/1.4 system-ui,Segoe UI,Roboto,sans-serif;
+       display:flex;align-items:center;justify-content:center;gap:32px;padding:24px;flex-wrap:wrap}
+  .board-wrap{position:relative;width:min(86vh,92vw);aspect-ratio:1;border-radius:14px;
+       box-shadow:0 20px 60px #0008,0 0 0 10px #22313f,0 0 0 12px #3a4d5f}
+  .board{position:absolute;inset:0;display:grid;grid-template:repeat(8,1fr)/repeat(8,1fr);
+       border-radius:6px;overflow:hidden}
+  .sq{position:relative}
+  .sq.l{background:var(--light)} .sq.d{background:var(--dark)}
+  .sq.last{background:var(--last)}
+  .sq.target::after{content:"";position:absolute;inset:36%;border-radius:50%;background:var(--hint);opacity:.85;
+       box-shadow:0 0 18px var(--hint)}
+  .sq.movable{cursor:pointer}
+  .pieces{position:absolute;inset:0;pointer-events:none}
+  .pc{position:absolute;width:12.5%;height:12.5%;transition:transform .22s ease,opacity .25s;
+       display:flex;align-items:center;justify-content:center}
+  .pc i{width:78%;height:78%;border-radius:50%;display:flex;align-items:center;justify-content:center;
+       font-style:normal;font-size:min(4.2vh,4.6vw);font-weight:700}
+  .pc.you i{background:radial-gradient(circle at 35% 30%,#ff8a5c,var(--you) 55%,var(--you-rim));
+       box-shadow:inset 0 0 0 4px #ffffff22,0 5px 0 var(--you-rim),0 8px 14px #0007;color:#ffe2c2}
+  .pc.cpu i{background:radial-gradient(circle at 35% 30%,#fff,var(--cpu) 55%,var(--cpu-rim));
+       box-shadow:inset 0 0 0 4px #00000014,0 5px 0 var(--cpu-rim),0 8px 14px #0007;color:#6b5f3e}
+  .pc.can i{outline:3px dashed #f2c14ecc;outline-offset:3px}
+  .pc.sel i{outline:4px solid var(--hint);outline-offset:3px}
+  .sq.movable:hover{filter:brightness(1.25)}
+  .pc.gone{opacity:0}
+  .panel{width:320px;background:var(--panel);border-radius:14px;padding:22px;box-shadow:0 12px 40px #0006}
+  h1{margin:0 0 2px;font-size:28px;letter-spacing:.5px}
+  .sub{color:var(--muted);margin:0 0 18px;font-size:14px}
+  .status{font-size:20px;font-weight:600;min-height:56px}
+  .score{display:flex;gap:12px;margin:14px 0}
+  .score div{flex:1;background:#0e1822;border-radius:10px;padding:10px;text-align:center}
+  .score b{display:block;font-size:26px}
+  .dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+  label{color:var(--muted);font-size:14px}
+  select,button{font:inherit;color:var(--text);background:#22313f;border:1px solid #3a4d5f;border-radius:8px;padding:8px 12px}
+  button{cursor:pointer} button:hover{background:#2c3e50}
+  .row{display:flex;gap:10px;align-items:center;margin:12px 0;flex-wrap:wrap}
+  .moves{max-height:200px;overflow:auto;background:#0e1822;border-radius:10px;padding:8px 12px;
+       font:14px/1.6 ui-monospace,Consolas,monospace;color:#c6d2de}
+  .rules{color:var(--muted);font-size:13px;margin-top:14px}
+  /* narrow or tall windows: board on top, compact panel below, right side kept clear for the camera */
+  @media (max-aspect-ratio: 13/10){
+    body{flex-direction:column;gap:10px;padding:10px;justify-content:flex-start}
+    .board-wrap{width:min(92vw,calc(100vh - 140px))}
+    .panel{width:min(92vw,calc(100vh - 140px));padding:8px 14px;padding-right:28%;
+      display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+    h1{font-size:18px} .sub,.rules,.moves,label{display:none}
+    .status{font-size:15px;min-height:0;flex:1 1 60%}
+    .score{margin:0;gap:6px} .score div{padding:3px 8px;font-size:14px} .score b{display:inline;font-size:16px;margin-left:4px}
+    .row{margin:0;gap:6px} select,button{padding:4px 8px;font-size:14px}
+  }
+</style>
+</head>
+<body>
+<div class="board-wrap"><div class="board" id="board"></div><div class="pieces" id="pieces"></div></div>
+<div class="panel">
+  <h1>Checkers</h1>
+  <p class="sub">Built live by Lenny Systems</p>
+  <div class="status" id="status"></div>
+  <div class="score">
+    <div><span class="dot" style="background:var(--you)"></span>You<b id="sYou">12</b></div>
+    <div><span class="dot" style="background:var(--cpu)"></span>Computer<b id="sCpu">12</b></div>
+  </div>
+  <div class="row">
+    <label for="level">Level</label>
+    <select id="level"><option value="2">Easy</option><option value="5" selected>Normal</option><option value="9">Hard</option></select>
+    <button id="undo">Undo</button><button id="new">New game</button>
+  </div>
+  <div class="moves" id="moves"></div>
+  <p class="rules">You play the red pieces and move first. Captures are forced, multi-jumps continue,
+    and a piece reaching the far row becomes a king (★) that moves both ways.</p>
+</div>
+<script>
+"use strict";
+// ---- rules engine: board is 64 cells; +1/+2 = you (man/king), -1/-2 = computer ----
+const BLOCK = 99, YOU = 1, CPU = -1;
+const ALL = [[-1,-1],[-1,1],[1,-1],[1,1]];
+const dirsOf = p => Math.abs(p) === 2 ? ALL : (p > 0 ? ALL.slice(0,2) : ALL.slice(2));
+const promoRow = p => p > 0 ? 0 : 7;
+const dark = s => (((s >> 3) + (s & 7)) & 1) === 1;
+const num = s => (s >> 3) * 4 + ((s & 7) >> 1) + 1;   // squares 1..32
+
+function initial() {
+  const b = new Array(64).fill(0);
+  for (let s = 0; s < 64; s++) if (dark(s)) { const r = s >> 3; if (r < 3) b[s] = CPU; else if (r > 4) b[s] = YOU; }
+  return b;
+}
+
+function jumps(b, at, p, path, caps, out) {
+  let more = false;
+  const r = at >> 3, c = at & 7;
+  for (const [dr, dc] of dirsOf(p)) {
+    const lr = r + 2*dr, lc = c + 2*dc;
+    if (lr < 0 || lr > 7 || lc < 0 || lc > 7) continue;
+    const m = (r+dr)*8 + c+dc, l = lr*8 + lc, v = b[m];
+    if (!v || v === BLOCK || Math.sign(v) === Math.sign(p) || b[l] !== 0) continue;
+    more = true;
+    b[m] = BLOCK; b[at] = 0; b[l] = p;
+    const np = [...path, l], nc = [...caps, m];
+    if (Math.abs(p) === 1 && lr === promoRow(p)) out.push({ path: np, caps: nc }); // crowning ends the move
+    else jumps(b, l, p, np, nc, out);
+    b[l] = 0; b[at] = p; b[m] = v;
+  }
+  if (!more && caps.length) out.push({ path, caps });
+}
+
+function legalMoves(b, side) {
+  const caps = [], quiet = [];
+  for (let s = 0; s < 64; s++) {
+    const p = b[s];
+    if (!p || Math.sign(p) !== side) continue;
+    jumps(b, s, p, [s], [], caps);
+    const r = s >> 3, c = s & 7;
+    for (const [dr, dc] of dirsOf(p)) {
+      const tr = r+dr, tc = c+dc;
+      if (tr >= 0 && tr < 8 && tc >= 0 && tc < 8 && b[tr*8+tc] === 0) quiet.push({ path: [s, tr*8+tc], caps: [] });
+    }
+  }
+  return caps.length ? caps : quiet;
+}
+
+function play(b, mv) {
+  const nb = b.slice(), from = mv.path[0], to = mv.path[mv.path.length-1];
+  let p = nb[from]; nb[from] = 0;
+  for (const c of mv.caps) nb[c] = 0;
+  if (Math.abs(p) === 1 && (to >> 3) === promoRow(p)) p *= 2;
+  nb[to] = p;
+  return nb;
+}
+
+// ---- computer opponent: alpha-beta search ----
+function evaluate(b) {          // positive = good for the computer
+  let s = 0;
+  for (let i = 0; i < 64; i++) {
+    const p = b[i]; if (!p) continue;
+    const r = i >> 3, c = i & 7, side = -Math.sign(p);
+    let v = Math.abs(p) === 2 ? 170 : 100 + 3 * (p > 0 ? 7 - r : r);
+    if (Math.abs(p) === 1 && r === (p > 0 ? 7 : 0)) v += 6;            // home-row guard
+    if (c >= 2 && c <= 5 && r >= 2 && r <= 5) v += 4;                  // centre
+    s += side * v;
+  }
+  return s;
+}
+
+let nodes = 0, deadline = 0;
+function search(b, side, depth, alpha, beta, ply) {
+  if (++nodes % 2048 === 0 && performance.now() > deadline) throw "time";
+  const moves = legalMoves(b, side);
+  if (!moves.length) return -100000 + ply;
+  if (depth <= 0 && (!moves[0].caps.length || depth < -8)) return side === CPU ? evaluate(b) : -evaluate(b);
+  let best = -Infinity;
+  for (const mv of moves) {
+    const v = -search(play(b, mv), -side, depth - 1, -beta, -alpha, ply + 1);
+    if (v > best) best = v;
+    if (v > alpha) alpha = v;
+    if (alpha >= beta) break;
+  }
+  return best;
+}
+
+function chooseMove(b, maxDepth) {
+  const moves = legalMoves(b, CPU);
+  if (moves.length === 1) return moves[0];
+  deadline = performance.now() + 900; nodes = 0;
+  let bestSet = moves;
+  for (let d = 1; d <= maxDepth; d++) {
+    try {
+      let top = -Infinity, set = [];
+      for (const mv of moves) {
+        const v = -search(play(b, mv), YOU, d - 1, -Infinity, -top + 1, 1);
+        if (v > top) { top = v; set = [mv]; } else if (v === top) set.push(mv);
+      }
+      bestSet = set;
+    } catch (e) { if (e !== "time") throw e; break; }
+  }
+  return bestSet[Math.floor(Math.random() * bestSet.length)];
+}
+
+// ---- game state and UI ----
+const $ = id => document.getElementById(id);
+let board, ids, turn, sel, partial, history, quietPlies, over, lastMove, log, note = "";
+
+function newGame() {
+  board = initial(); ids = new Array(64).fill(0);
+  let n = 0; for (let s = 0; s < 64; s++) if (board[s]) ids[s] = ++n;
+  turn = YOU; sel = -1; partial = []; history = []; quietPlies = 0; over = ""; lastMove = null; log = [];
+  note = "New game. Your move: pieces with a dashed ring can move.";
+  buildPieces(); render();
+}
+
+function buildPieces() {
+  const layer = $("pieces"); layer.innerHTML = "";
+  for (let s = 0; s < 64; s++) if (board[s]) {
+    const el = document.createElement("div");
+    el.className = "pc " + (board[s] > 0 ? "you" : "cpu"); el.id = "pc" + ids[s];
+    el.appendChild(document.createElement("i")); layer.appendChild(el);
+  }
+}
+
+function commit(mv) {
+  history.push({ board, ids: ids.slice(), quietPlies, lastMove, log: log.slice() });
+  const p = board[mv.path[0]], to = mv.path[mv.path.length-1];
+  for (const c of mv.caps) { const el = $("pc" + ids[c]); if (el) el.classList.add("gone"); ids[c] = 0; }
+  ids[to] = ids[mv.path[0]]; if (to !== mv.path[0]) ids[mv.path[0]] = 0;
+  quietPlies = (mv.caps.length || Math.abs(p) === 1) ? 0 : quietPlies + 1;
+  board = play(board, mv); lastMove = mv;
+  log.push(mv.path.map(num).join(mv.caps.length ? "x" : "-"));
+  turn = -turn; sel = -1; partial = [];
+  checkEnd(); render();
+  if (!over && turn === CPU) setTimeout(cpuTurn, 350);
+}
+
+function checkEnd() {
+  if (!legalMoves(board, turn).length) over = turn === YOU ? "The computer wins." : "You win! 🎉";
+  else if (quietPlies >= 80) over = "Draw: 40 moves each without a capture or a man moving.";
+}
+
+function cpuTurn() {
+  $("status").textContent = "Computer is thinking…";
+  setTimeout(() => commit(chooseMove(board, +$("level").value)), 30);
+}
+
+function candidates() {
+  if (sel < 0) return [];
+  return legalMoves(board, YOU).filter(m => m.path[0] === sel && partial.every((s, i) => m.path[i+1] === s));
+}
+
+function click(s) {
+  if (over || turn !== YOU) return;
+  const moves = legalMoves(board, YOU);
+  if (partial.length === 0 && moves.some(m => m.path[0] === s)) { sel = s; note = "Now click a yellow dot."; render(); return; }
+  if (partial.length === 0 && board[s] > 0) {
+    note = moves[0].caps.length ? "You must capture: use a piece with a dashed ring." : "That piece can't move yet. Try one with a dashed ring.";
+    sel = -1; render(); return;
+  }
+  const cands = candidates(), k = partial.length + 1;
+  const next = cands.filter(m => m.path[k] === s);
+  if (!next.length) { sel = -1; partial = []; render(); return; }
+  const done = next.find(m => m.path.length === k + 1);
+  if (done && next.length === 1) commit(done);
+  else { partial.push(s); render(); }
+}
+
+function render() {
+  const bd = $("board"); bd.innerHTML = "";
+  const moves = turn === YOU && !over ? legalMoves(board, YOU) : [];
+  const cands = candidates(), k = partial.length + 1;
+  const targets = new Set(cands.map(m => m.path[k]));
+  const movable = new Set(moves.map(m => m.path[0]));
+  const lastSet = new Set(lastMove ? lastMove.path : []);
+  for (let s = 0; s < 64; s++) {
+    const d = document.createElement("div");
+    d.className = "sq " + (dark(s) ? "d" : "l") + (lastSet.has(s) ? " last" : "") +
+      (targets.has(s) ? " target" : "") + (movable.has(s) && partial.length === 0 ? " movable" : "");
+    d.onclick = () => click(s); bd.appendChild(d);
+  }
+  const here = partial.length ? partial[partial.length-1] : -1;
+  let you = 0, cpu = 0;
+  for (let s = 0; s < 64; s++) {
+    if (!board[s]) continue;
+    board[s] > 0 ? you++ : cpu++;
+    const el = $("pc" + ids[s]); if (!el) continue;
+    const at = (s === sel && here >= 0) ? here : s;
+    el.style.transform = `translate(${(at & 7) * 100}%, ${(at >> 3) * 100}%)`;
+    el.classList.toggle("sel", s === sel);
+    el.classList.toggle("can", sel < 0 && movable.has(s));
+    el.firstChild.textContent = Math.abs(board[s]) === 2 ? "★" : "";
+  }
+  $("sYou").textContent = you; $("sCpu").textContent = cpu;
+  const forced = moves.length && moves[0].caps.length;
+  $("status").textContent = over || (turn === YOU ? (note || (forced ? "Your move: you must capture." : "Your move.")) : "Computer is thinking…");
+  note = "";
+  const ml = $("moves"); ml.innerHTML = "";
+  for (let i = 0; i < log.length; i += 2)
+    ml.insertAdjacentHTML("beforeend", `<div>${i/2+1}. ${log[i]} ${log[i+1] || ""}</div>`);
+  ml.scrollTop = ml.scrollHeight;
+}
+
+$("new").onclick = newGame;
+$("undo").onclick = () => {
+  if (turn !== YOU && !over) return;
+  let h;
+  do { h = history.pop(); } while (h && h.log.length % 2 === 1);   // back to before your last move
+  if (!h) return;
+  ({ board, ids, quietPlies, lastMove, log } = h);
+  turn = YOU; sel = -1; partial = []; over = ""; buildPieces(); render();
+};
+newGame();
+</script>
+</body>
+</html>
