@@ -40,7 +40,8 @@
        box-shadow:inset 0 2px 3px #0003,0 1px 0 #ffffff33}          /* the moulded inner ring */
   .pc.king i{transform:translateY(-9%)}
   .pc.king i::after{content:"";position:absolute;inset:0;border-radius:50%;transform:translateY(-22%);
-       background:radial-gradient(circle at 38% 32%,var(--hi),var(--mid) 58%,var(--rim) 100%);
+       background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 20'%3E%3Cpath d='M2 17 3.5 6l5 5L12 3l3.5 8 5-5L22 17z' fill='%23f2c14e' stroke='%238a5a0b' stroke-width='1.2' stroke-linejoin='round'/%3E%3Crect x='2' y='16.5' width='20' height='2.5' rx='1' fill='%23e0a92e' stroke='%238a5a0b' stroke-width='1'/%3E%3C/svg%3E") center 46%/52% no-repeat,
+         radial-gradient(circle at 38% 32%,var(--hi),var(--mid) 58%,var(--rim) 100%);
        box-shadow:inset 0 0 0 5px #f2c14e,inset 0 0 0 7px #0002,0 2px 0 var(--rim),0 4px 0 var(--rim),0 6px 0 var(--rim),0 7px 0 #0005}
   .pc.can i{outline:3px dashed #f2c14ecc;outline-offset:4px}
   .pc.sel i{outline:4px solid var(--hint);outline-offset:4px;transform:translateY(-14%)}
@@ -92,11 +93,11 @@
     <select id="mode"><option value="cpu" selected>vs Computer</option><option value="2p">Two players</option></select>
     <label for="level">Level</label>
     <select id="level"><option value="2">Easy</option><option value="5" selected>Normal</option><option value="9">Hard</option></select>
-    <button id="hint">Hint</button><button id="view">Flat</button><button id="undo">Undo</button><button id="new">New game</button>
+    <button id="hint">Hint</button><button id="view">Flat</button><button id="sfx" title="Sound effects">🔊</button><button id="music" title="Music">🎵 off</button><button id="undo">Undo</button><button id="new">New game</button>
   </div>
   <div class="moves" id="moves"></div>
   <p class="rules">Red moves first (vs Computer, you are red). Captures are forced, multi-jumps continue,
-    and a piece reaching the far row becomes a king (two stacked pieces with a gold ring) that moves both ways.</p>
+    and a piece reaching the far row becomes a king (two stacked pieces with a crown) that moves both ways.</p>
 </div>
 <script>
 "use strict";
@@ -204,6 +205,61 @@ function chooseMove(b, maxDepth, side = CPU) {
   return bestSet[Math.floor(Math.random() * bestSet.length)];
 }
 
+// ---- sound: all synthesized with Web Audio, no files ----
+let ac = null, master = null, musicBus = null, sfxOn = true, musicTimer = null, beat = 0, nextT = 0;
+function audio() {
+  if (!ac) { ac = new (window.AudioContext || window.webkitAudioContext)(); master = ac.createGain(); master.gain.value = .5; master.connect(ac.destination); }
+  if (ac.state === "suspended") ac.resume();
+  return ac;
+}
+function tone(f, t0, dur, type, vol, dest) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vol, t0 + .01); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+  o.connect(g); g.connect(dest || master); o.start(t0); o.stop(t0 + dur + .05);
+}
+function knock(t0, f, vol) {                 // a short band-passed noise burst: wood on wood
+  const n = ac.createBuffer(1, ac.sampleRate * .05, ac.sampleRate), d = n.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 4);
+  const src = ac.createBufferSource(), bp = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = n; bp.type = "bandpass"; bp.frequency.value = f; bp.Q.value = 3; g.gain.value = vol;
+  src.connect(bp); bp.connect(g); g.connect(master); src.start(t0);
+}
+const SFX = {
+  move()     { knock(ac.currentTime, 900, .4); },
+  capture(n) { for (let i = 0; i < n; i++) knock(ac.currentTime + i * .12, 600, .5); },
+  crown()    { [523, 659, 784, 1047].forEach((f, i) => tone(f, ac.currentTime + .15 + i * .08, .5, "triangle", .12)); },
+  win()      { [392, 523, 659, 784, 1047].forEach((f, i) => tone(f, ac.currentTime + .3 + i * .12, .7, "triangle", .14)); },
+  lose()     { [392, 349, 311, 262].forEach((f, i) => tone(f, ac.currentTime + .3 + i * .18, .6, "sine", .12)); },
+};
+function sound(name, arg) { if (!sfxOn) return; try { audio(); SFX[name](arg); } catch (e) {} }
+const midi = m => 440 * Math.pow(2, (m - 69) / 12);
+const ROOTS = [57, 53, 48, 55], PENTA = [0, 2, 4, 7, 9];  // A, F, C, G; a major pentatonic over each
+function musicTick() {
+  while (nextT < ac.currentTime + .3) {
+    const root = ROOTS[Math.floor(beat / 8) % 4];
+    if (beat % 8 === 0) tone(midi(root - 12), nextT, 3.6, "sine", .10, musicBus);
+    if (Math.random() < .55) tone(midi(root + 12 + PENTA[Math.floor(Math.random() * 5)]), nextT, 1.6, "triangle", .05, musicBus);
+    beat++; nextT += .45;
+  }
+}
+function setMusic(on) {
+  clearInterval(musicTimer); musicTimer = null;
+  if (on) {
+    try { audio(); } catch (e) { on = false; }
+    if (on) {
+      if (!musicBus) { musicBus = ac.createGain(); musicBus.gain.value = .6; musicBus.connect(master); }
+      nextT = ac.currentTime + .1; musicTimer = setInterval(musicTick, 100);
+    }
+  }
+  $("music").textContent = on ? "🎵 on" : "🎵 off";
+  try { localStorage.setItem("checkers-music", on ? "on" : "off"); } catch (e) {}
+}
+function setSfx(on) {
+  sfxOn = on; $("sfx").textContent = on ? "🔊" : "🔇";
+  try { localStorage.setItem("checkers-sfx", on ? "on" : "off"); } catch (e) {}
+}
+
 // ---- game state and UI ----
 const $ = id => document.getElementById(id);
 let board, ids, turn, sel, partial, history, quietPlies, over, lastMove, log, note = "", hint = null;
@@ -235,10 +291,14 @@ function commit(mv) {
   for (const c of mv.caps) { const el = $("pc" + ids[c]); if (el) el.classList.add("gone"); ids[c] = 0; }
   ids[to] = ids[mv.path[0]]; if (to !== mv.path[0]) ids[mv.path[0]] = 0;
   quietPlies = (mv.caps.length || Math.abs(p) === 1) ? 0 : quietPlies + 1;
+  const crowned = Math.abs(p) === 1 && (to >> 3) === promoRow(p);
+  sound(mv.caps.length ? "capture" : "move", mv.caps.length);
+  if (crowned) sound("crown");
   board = play(board, mv); lastMove = mv;
   log.push(mv.path.map(num).join(mv.caps.length ? "x" : "-"));
   turn = -turn; sel = -1; partial = []; hint = null;
   checkEnd(); render();
+  if (over && !over.startsWith("Draw")) sound(over.startsWith("The computer") ? "lose" : "win");
   if (!over && !human()) setTimeout(cpuTurn, 350);
 }
 
@@ -325,6 +385,9 @@ function setView(d3) {
   document.body.classList.toggle("d3", d3); $("view").textContent = d3 ? "Flat" : "3D";
   try { localStorage.setItem("checkers-view", d3 ? "3d" : "flat"); } catch (e) {}
 }
+$("sfx").onclick = () => setSfx(!sfxOn);
+$("music").onclick = () => setMusic(!musicTimer);
+setSfx((() => { try { return localStorage.getItem("checkers-sfx") !== "off"; } catch (e) { return true; } })());
 $("view").onclick = () => setView(!document.body.classList.contains("d3"));
 setView((() => { try { return localStorage.getItem("checkers-view") !== "flat"; } catch (e) { return true; } })());
 $("hint").onclick = () => {
