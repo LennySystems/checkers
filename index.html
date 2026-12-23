@@ -71,12 +71,12 @@
   /* narrow or tall windows: board on top, compact panel below, right side kept clear for the camera */
   @media (max-aspect-ratio: 13/10){
     body{flex-direction:column;gap:10px;padding:10px;justify-content:flex-start}
-    .board-wrap{width:min(92vw,calc(100vh - 140px))}
-    .panel{width:min(92vw,calc(100vh - 140px));padding:8px 14px;padding-right:28%;
+    .board-wrap{width:min(92vw,calc(100vh - 185px))}
+    .panel{width:min(92vw,calc(100vh - 185px));padding:8px 14px;padding-right:28%;
       display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
     h1{font-size:18px} .sub,.rules,.moves,label{display:none}
     .status{font-size:15px;min-height:0;flex:1 1 60%}
-    .score{margin:0;gap:6px} .score div{padding:3px 8px;font-size:14px} .score b{display:inline;font-size:16px;margin-left:4px}
+    .score{margin:0;gap:6px} .score div{padding:3px 8px;font-size:14px;white-space:nowrap} .score b{display:inline;font-size:16px;margin-left:4px}
     .row{margin:0;gap:6px} select,button{padding:4px 8px;font-size:14px}
   }
 </style>
