@@ -6,6 +6,7 @@ A checkers game in a single HTML file, built live on stream by Lenny Systems.
   and a piece reaching the far row becomes a king.
 - Play against a computer opponent with three levels (alpha-beta search),
   or two players on the same screen.
+- A hint button that shows the best move for whoever is to play.
 - Undo, a move list, and a draw after 40 moves each without a capture or a man moving.
 
 No build step and no dependencies: open `index.html` in a browser.

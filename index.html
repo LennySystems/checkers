@@ -24,6 +24,8 @@
   .sq.target::after{content:"";position:absolute;inset:36%;border-radius:50%;background:var(--hint);opacity:.85;
        box-shadow:0 0 18px var(--hint)}
   .sq.movable{cursor:pointer}
+  .sq.hint{box-shadow:inset 0 0 0 5px #5ad1a8;animation:pulse 1s ease-in-out infinite alternate}
+  @keyframes pulse{from{box-shadow:inset 0 0 0 3px #5ad1a8}to{box-shadow:inset 0 0 0 8px #5ad1a8}}
   .pieces{position:absolute;inset:0;pointer-events:none}
   .pc{position:absolute;width:12.5%;height:12.5%;transition:transform .22s ease,opacity .25s;
        display:flex;align-items:center;justify-content:center}
@@ -79,7 +81,7 @@
     <label for="level">Level</label>
     <select id="mode"><option value="cpu" selected>vs Computer</option><option value="2p">Two players</option></select>
     <select id="level"><option value="2">Easy</option><option value="5" selected>Normal</option><option value="9">Hard</option></select>
-    <button id="undo">Undo</button><button id="new">New game</button>
+    <button id="hint">Hint</button><button id="undo">Undo</button><button id="new">New game</button>
   </div>
   <div class="moves" id="moves"></div>
   <p class="rules">Red moves first (vs Computer, you are red). Captures are forced, multi-jumps continue,
@@ -173,8 +175,8 @@ function search(b, side, depth, alpha, beta, ply) {
   return best;
 }
 
-function chooseMove(b, maxDepth) {
-  const moves = legalMoves(b, CPU);
+function chooseMove(b, maxDepth, side = CPU) {
+  const moves = legalMoves(b, side);
   if (moves.length === 1) return moves[0];
   deadline = performance.now() + 900; nodes = 0;
   let bestSet = moves;
@@ -182,7 +184,7 @@ function chooseMove(b, maxDepth) {
     try {
       let top = -Infinity, set = [];
       for (const mv of moves) {
-        const v = -search(play(b, mv), YOU, d - 1, -Infinity, -top + 1, 1);
+        const v = -search(play(b, mv), -side, d - 1, -Infinity, -top + 1, 1);
         if (v > top) { top = v; set = [mv]; } else if (v === top) set.push(mv);
       }
       bestSet = set;
@@ -193,7 +195,7 @@ function chooseMove(b, maxDepth) {
 
 // ---- game state and UI ----
 const $ = id => document.getElementById(id);
-let board, ids, turn, sel, partial, history, quietPlies, over, lastMove, log, note = "";
+let board, ids, turn, sel, partial, history, quietPlies, over, lastMove, log, note = "", hint = null;
 const twoP = () => $("mode").value === "2p";
 const human = () => twoP() || turn === YOU;
 const sideName = t => t === YOU ? "Red" : "White";
@@ -224,7 +226,7 @@ function commit(mv) {
   quietPlies = (mv.caps.length || Math.abs(p) === 1) ? 0 : quietPlies + 1;
   board = play(board, mv); lastMove = mv;
   log.push(mv.path.map(num).join(mv.caps.length ? "x" : "-"));
-  turn = -turn; sel = -1; partial = [];
+  turn = -turn; sel = -1; partial = []; hint = null;
   checkEnd(); render();
   if (!over && !human()) setTimeout(cpuTurn, 350);
 }
@@ -254,6 +256,7 @@ function candidates() {
 
 function click(s) {
   if (over || !human()) return;
+  hint = null;
   const moves = legalMoves(board, turn);
   if (partial.length === 0 && moves.some(m => m.path[0] === s)) { sel = s; note = "Now click a yellow dot."; render(); return; }
   if (partial.length === 0 && board[s] * turn > 0) {
@@ -275,10 +278,11 @@ function render() {
   const targets = new Set(cands.map(m => m.path[k]));
   const movable = new Set(moves.map(m => m.path[0]));
   const lastSet = new Set(lastMove ? lastMove.path : []);
+  const hintSet = new Set(hint ? hint.path : []);
   for (let s = 0; s < 64; s++) {
     const d = document.createElement("div");
     d.className = "sq " + (dark(s) ? "d" : "l") + (lastSet.has(s) ? " last" : "") +
-      (targets.has(s) ? " target" : "") + (movable.has(s) && partial.length === 0 ? " movable" : "");
+      (targets.has(s) ? " target" : "") + (hintSet.has(s) ? " hint" : "") + (movable.has(s) && partial.length === 0 ? " movable" : "");
     d.onclick = () => click(s); bd.appendChild(d);
   }
   const here = partial.length ? partial[partial.length-1] : -1;
@@ -306,6 +310,12 @@ function render() {
 
 $("new").onclick = newGame;
 $("mode").onchange = newGame;
+$("hint").onclick = () => {
+  if (over || !human()) return;
+  hint = chooseMove(board, 7, turn); sel = -1; partial = [];
+  note = "Hint: " + hint.path.map(num).join(hint.caps.length ? "x" : "-") + " (the glowing squares).";
+  render();
+};
 $("undo").onclick = () => {
   if (!human() && !over) return;
   let h;
