@@ -29,8 +29,15 @@
   .pieces{position:absolute;inset:0;pointer-events:none}
   .pc{position:absolute;width:12.5%;height:12.5%;transition:transform .26s ease,opacity .25s;
        display:flex;align-items:center;justify-content:center}
-  .pc.you{--hi:#ff9a6e;--mid:var(--you);--rim:var(--you-rim)}
-  .pc.cpu{--hi:#ffffff;--mid:var(--cpu);--rim:var(--cpu-rim)}
+  .pc.you{--hi:var(--you-hi,#ff9a6e);--mid:var(--you);--rim:var(--you-rim)}
+  .pc.cpu{--hi:var(--cpu-hi,#ffffff);--mid:var(--cpu);--rim:var(--cpu-rim)}
+  /* themes: each one only swaps colours */
+  body[data-theme=walnut]{--light:#ecd3a5;--dark:#8a5a32;--last:#a8743f;
+    --you:#c8322a;--you-rim:#7a1712;--you-hi:#f0705f;--cpu:#2b2b2e;--cpu-rim:#0d0d0f;--cpu-hi:#6a6a70}
+  body[data-theme=forest]{--light:#e4ecd2;--dark:#3e6b4f;--last:#5a8a68;
+    --you:#f1e6c8;--you-rim:#a8946a;--you-hi:#fffaf0;--cpu:#3a3a3a;--cpu-rim:#161616;--cpu-hi:#7a7a7a}
+  body[data-theme=neon]{--light:#2a2f5c;--dark:#141833;--last:#3b2f73;--hint:#ffe66d;
+    --you:#ff3fa4;--you-rim:#9c135f;--you-hi:#ff9fd2;--cpu:#33e1ff;--cpu-rim:#0a7f99;--cpu-hi:#b5f5ff}
   /* a disc: lit top face, then a stack of rim-coloured shadows for its edge, then a soft drop shadow */
   .pc i{position:relative;width:78%;height:78%;border-radius:50%;transition:transform .18s ease;
        background:radial-gradient(circle at 38% 32%,var(--hi),var(--mid) 58%,var(--rim) 100%);
@@ -95,7 +102,8 @@
     <select id="mode"><option value="cpu" selected>vs Computer</option><option value="2p">Two players</option></select>
     <label for="level">Level</label>
     <select id="level"><option value="2">Easy</option><option value="5" selected>Normal</option><option value="9">Hard</option></select>
-    <button id="hint">Hint</button><button id="view">Flat</button><button id="sfx" title="Sound effects">🔊</button><button id="music" title="Music">🎵 off</button><button id="undo">Undo</button><button id="replayBtn">Replay</button><button id="new">New game</button>
+    <button id="hint">Hint</button><button id="view">Flat</button><button id="sfx" title="Sound effects">🔊</button><button id="music" title="Music">🎵 off</button><button id="undo">Undo</button><button id="replayBtn">Replay</button>
+    <select id="theme" title="Theme"><option value="slate">Slate</option><option value="walnut">Walnut</option><option value="forest">Forest</option><option value="neon">Neon</option></select><button id="new">New game</button>
   </div>
   <div class="replay" id="replay" hidden>
     <button id="rFirst" title="Start">⏮</button><button id="rPrev" title="Back one move">◀</button>
@@ -103,7 +111,7 @@
     <button id="rExit" title="Back to the game">✕ Exit</button>
   </div>
   <div class="moves" id="moves"></div>
-  <p class="rules">Red moves first (vs Computer, you are red). Captures are forced, multi-jumps continue,
+  <p class="rules">The first player moves first (vs Computer, that's you). Captures are forced, multi-jumps continue,
     and a piece reaching the far row becomes a king (two stacked pieces with a crown) that moves both ways.</p>
 </div>
 <script>
@@ -273,7 +281,8 @@ let board, ids, turn, sel, partial, history, quietPlies, over, lastMove, log, no
 let replay = null;                       // {k, timer} while replaying: showing the position after k moves
 const twoP = () => $("mode").value === "2p";
 const human = () => twoP() || turn === YOU;
-const sideName = t => t === YOU ? "Red" : "White";
+const NAMES = { slate: ["Red", "White"], walnut: ["Red", "Black"], forest: ["Cream", "Charcoal"], neon: ["Pink", "Cyan"] };
+const sideName = t => (NAMES[document.body.dataset.theme] || NAMES.slate)[t === YOU ? 0 : 1];
 
 function newGame() {
   board = initial(); ids = new Array(64).fill(0);
@@ -406,7 +415,7 @@ function render() {
   $("replay").hidden = !replay;
   $("rPlay").textContent = replay && replay.timer ? "⏸" : "⏵";
   if (replay) $("status").textContent = replay.k === 0 ? `Replay: start (${history.length} moves)` :
-    `Replay: move ${replay.k} of ${history.length}, ${replay.k % 2 ? "Red" : "White"} ${log[replay.k - 1]}`;
+    `Replay: move ${replay.k} of ${history.length}, ${sideName(replay.k % 2 ? YOU : CPU)} ${log[replay.k - 1]}`;
   else $("status").textContent = over || (human() ? (note || (forced ? who + ": you must capture." : who + ".")) : "Computer is thinking…");
   note = "";
   const ml = $("moves"); ml.innerHTML = "";
@@ -458,7 +467,15 @@ $("undo").onclick = () => {
   turn = h.log.length % 2 === 0 ? YOU : CPU; sel = -1; partial = []; over = ""; buildPieces(); save(); render();
 };
 $("level").onchange = save;
+function setTheme(t) {
+  if (!NAMES[t]) t = "slate";
+  document.body.dataset.theme = t; $("theme").value = t;
+  try { localStorage.setItem("checkers-theme", t); } catch (e) {}
+  render();
+}
+$("theme").onchange = () => setTheme($("theme").value);
 if (!restore()) newGame();
+setTheme((() => { try { return localStorage.getItem("checkers-theme"); } catch (e) { return null; } })());
 </script>
 </body>
 </html>

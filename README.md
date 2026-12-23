@@ -8,6 +8,7 @@ A checkers game in a single HTML file, built live on stream by Lenny Systems.
   or two players on the same screen.
 - A 2.5D table view (tilted board, thick pieces, stacked kings) with a Flat switch.
 - Sound effects and generated background music (Web Audio, no files), each with its own switch.
+- Four themes: Slate, Walnut, Forest and Neon.
 - A hint button that shows the best move for whoever is to play.
 - Replay: step through a game move by move, or play it back.
 - The game in progress survives a page reload (saved in the browser).
