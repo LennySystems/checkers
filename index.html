@@ -281,7 +281,26 @@ function newGame() {
   turn = YOU; sel = -1; partial = []; history = []; quietPlies = 0; over = ""; lastMove = null; log = [];
   $("level").disabled = twoP();
   note = twoP() ? "New two-player game. Red moves first." : "New game. Your move: pieces with a dashed ring can move.";
-  buildPieces(); render();
+  buildPieces(); save(); render();
+}
+
+// ---- the game survives a page reload: saved in this browser after every change ----
+const SAVE = "checkers-game";
+function save() {
+  try { localStorage.setItem(SAVE, JSON.stringify({ v: 1, mode: $("mode").value, level: $("level").value,
+    board, ids, turn, history, quietPlies, over, lastMove, log })); } catch (e) {}
+}
+function restore() {
+  try {
+    const g = JSON.parse(localStorage.getItem(SAVE) || "null");
+    if (!g || g.v !== 1 || !Array.isArray(g.board) || g.board.length !== 64) return false;
+    $("mode").value = g.mode; $("level").value = g.level; $("level").disabled = g.mode === "2p";
+    ({ board, ids, turn, history, quietPlies, over, lastMove, log } = g);
+    sel = -1; partial = []; hint = null; note = log.length ? "Game restored." : "";
+    buildPieces(); render();
+    if (!over && !human()) setTimeout(cpuTurn, 350);
+    return true;
+  } catch (e) { return false; }
 }
 
 function buildPieces() {
@@ -305,7 +324,7 @@ function commit(mv) {
   board = play(board, mv); lastMove = mv;
   log.push(mv.path.map(num).join(mv.caps.length ? "x" : "-"));
   turn = -turn; sel = -1; partial = []; hint = null;
-  checkEnd(); render();
+  checkEnd(); save(); render();
   if (over && !over.startsWith("Draw")) sound(over.startsWith("The computer") ? "lose" : "win");
   if (!over && !human()) setTimeout(cpuTurn, 350);
 }
@@ -436,9 +455,10 @@ $("undo").onclick = () => {
   else do { h = history.pop(); } while (h && h.log.length % 2 === 1);   // back to before your last move
   if (!h) return;
   ({ board, ids, quietPlies, lastMove, log } = h);
-  turn = h.log.length % 2 === 0 ? YOU : CPU; sel = -1; partial = []; over = ""; buildPieces(); render();
+  turn = h.log.length % 2 === 0 ? YOU : CPU; sel = -1; partial = []; over = ""; buildPieces(); save(); render();
 };
-newGame();
+$("level").onchange = save;
+if (!restore()) newGame();
 </script>
 </body>
 </html>

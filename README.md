@@ -10,6 +10,7 @@ A checkers game in a single HTML file, built live on stream by Lenny Systems.
 - Sound effects and generated background music (Web Audio, no files), each with its own switch.
 - A hint button that shows the best move for whoever is to play.
 - Replay: step through a game move by move, or play it back.
+- The game in progress survives a page reload (saved in the browser).
 - Undo, a move list, and a draw after 40 moves each without a capture or a man moving.
 
 No build step and no dependencies: open `index.html` in a browser.
