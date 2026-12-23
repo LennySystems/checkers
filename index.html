@@ -66,6 +66,8 @@
   .moves{max-height:200px;overflow:auto;background:#0e1822;border-radius:10px;padding:8px 12px;
        font:14px/1.6 ui-monospace,Consolas,monospace;color:#c6d2de}
   .rules{color:var(--muted);font-size:13px;margin-top:14px}
+  .replay{display:flex;gap:6px;margin:10px 0} .replay[hidden]{display:none}
+  .replay button{flex:1;padding:6px 4px} #rExit{flex:1.6}
   /* narrow or tall windows: board on top, compact panel below, right side kept clear for the camera */
   @media (max-aspect-ratio: 13/10){
     body{flex-direction:column;gap:10px;padding:10px;justify-content:flex-start}
@@ -93,7 +95,12 @@
     <select id="mode"><option value="cpu" selected>vs Computer</option><option value="2p">Two players</option></select>
     <label for="level">Level</label>
     <select id="level"><option value="2">Easy</option><option value="5" selected>Normal</option><option value="9">Hard</option></select>
-    <button id="hint">Hint</button><button id="view">Flat</button><button id="sfx" title="Sound effects">🔊</button><button id="music" title="Music">🎵 off</button><button id="undo">Undo</button><button id="new">New game</button>
+    <button id="hint">Hint</button><button id="view">Flat</button><button id="sfx" title="Sound effects">🔊</button><button id="music" title="Music">🎵 off</button><button id="undo">Undo</button><button id="replayBtn">Replay</button><button id="new">New game</button>
+  </div>
+  <div class="replay" id="replay" hidden>
+    <button id="rFirst" title="Start">⏮</button><button id="rPrev" title="Back one move">◀</button>
+    <button id="rPlay" title="Play">⏵</button><button id="rNext" title="Forward one move">▶</button>
+    <button id="rExit" title="Back to the game">✕ Exit</button>
   </div>
   <div class="moves" id="moves"></div>
   <p class="rules">Red moves first (vs Computer, you are red). Captures are forced, multi-jumps continue,
@@ -263,6 +270,7 @@ function setSfx(on) {
 // ---- game state and UI ----
 const $ = id => document.getElementById(id);
 let board, ids, turn, sel, partial, history, quietPlies, over, lastMove, log, note = "", hint = null;
+let replay = null;                       // {k, timer} while replaying: showing the position after k moves
 const twoP = () => $("mode").value === "2p";
 const human = () => twoP() || turn === YOU;
 const sideName = t => t === YOU ? "Red" : "White";
@@ -278,9 +286,9 @@ function newGame() {
 
 function buildPieces() {
   const layer = $("pieces"); layer.innerHTML = "";
-  for (let s = 0; s < 64; s++) if (board[s]) {
+  for (let id = 1; id <= 24; id++) {          // every piece keeps its element, so replay can bring it back
     const el = document.createElement("div");
-    el.className = "pc " + (board[s] > 0 ? "you" : "cpu"); el.id = "pc" + ids[s];
+    el.className = "pc " + (id <= 12 ? "cpu" : "you"); el.id = "pc" + id;
     el.appendChild(document.createElement("i")); layer.appendChild(el);
   }
 }
@@ -326,7 +334,7 @@ function candidates() {
 }
 
 function click(s) {
-  if (over || !human()) return;
+  if (replay || over || !human()) return;
   hint = null;
   const moves = legalMoves(board, turn);
   if (partial.length === 0 && moves.some(m => m.path[0] === s)) { sel = s; note = "Now click a yellow dot."; render(); return; }
@@ -342,14 +350,17 @@ function click(s) {
   else { partial.push(s); render(); }
 }
 
+function frame(k) { return k < history.length ? history[k] : { board, ids, lastMove }; }
+
 function render() {
   const bd = $("board"); bd.innerHTML = "";
-  const moves = human() && !over ? legalMoves(board, turn) : [];
+  const V = replay ? frame(replay.k) : { board, ids, lastMove };
+  const moves = !replay && human() && !over ? legalMoves(board, turn) : [];
   const cands = candidates(), k = partial.length + 1;
   const targets = new Set(cands.map(m => m.path[k]));
   const movable = new Set(moves.map(m => m.path[0]));
-  const lastSet = new Set(lastMove ? lastMove.path : []);
-  const hintSet = new Set(hint ? hint.path : []);
+  const lastSet = new Set(V.lastMove ? V.lastMove.path : []);
+  const hintSet = new Set(hint && !replay ? hint.path : []);
   for (let s = 0; s < 64; s++) {
     const d = document.createElement("div");
     d.className = "sq " + (dark(s) ? "d" : "l") + (lastSet.has(s) ? " last" : "") +
@@ -358,20 +369,26 @@ function render() {
   }
   const here = partial.length ? partial[partial.length-1] : -1;
   let you = 0, cpu = 0;
+  const present = new Set(V.ids.filter(x => x));
+  for (let id = 1; id <= 24; id++) { const el = $("pc" + id); if (el) el.classList.toggle("gone", !present.has(id)); }
   for (let s = 0; s < 64; s++) {
-    if (!board[s]) continue;
-    board[s] > 0 ? you++ : cpu++;
-    const el = $("pc" + ids[s]); if (!el) continue;
+    if (!V.board[s]) continue;
+    V.board[s] > 0 ? you++ : cpu++;
+    const el = $("pc" + V.ids[s]); if (!el) continue;
     const at = (s === sel && here >= 0) ? here : s;
     el.style.transform = `translate(${(at & 7) * 100}%, ${(at >> 3) * 100}%)`;
     el.classList.toggle("sel", s === sel);
     el.classList.toggle("can", sel < 0 && movable.has(s));
-    el.classList.toggle("king", Math.abs(board[s]) === 2);
+    el.classList.toggle("king", Math.abs(V.board[s]) === 2);
   }
   $("sYou").textContent = you; $("sCpu").textContent = cpu;
   const forced = moves.length && moves[0].caps.length;
   const who = twoP() ? sideName(turn) + " to move" : "Your move";
-  $("status").textContent = over || (human() ? (note || (forced ? who + ": you must capture." : who + ".")) : "Computer is thinking…");
+  $("replay").hidden = !replay;
+  $("rPlay").textContent = replay && replay.timer ? "⏸" : "⏵";
+  if (replay) $("status").textContent = replay.k === 0 ? `Replay: start (${history.length} moves)` :
+    `Replay: move ${replay.k} of ${history.length}, ${replay.k % 2 ? "Red" : "White"} ${log[replay.k - 1]}`;
+  else $("status").textContent = over || (human() ? (note || (forced ? who + ": you must capture." : who + ".")) : "Computer is thinking…");
   note = "";
   const ml = $("moves"); ml.innerHTML = "";
   for (let i = 0; i < log.length; i += 2)
@@ -379,8 +396,24 @@ function render() {
   ml.scrollTop = ml.scrollHeight;
 }
 
-$("new").onclick = newGame;
-$("mode").onchange = newGame;
+function stopPlay() { if (replay && replay.timer) { clearInterval(replay.timer); replay.timer = null; } }
+function goTo(k) { if (!replay) return; replay.k = Math.max(0, Math.min(history.length, k)); render(); }
+$("replayBtn").onclick = () => {
+  if (replay || !history.length || (!human() && !over)) return;
+  sel = -1; partial = []; hint = null; replay = { k: 0, timer: null }; render();
+};
+$("rFirst").onclick = () => { stopPlay(); goTo(0); };
+$("rPrev").onclick = () => { stopPlay(); goTo(replay.k - 1); };
+$("rNext").onclick = () => { stopPlay(); goTo(replay.k + 1); };
+$("rPlay").onclick = () => {
+  if (replay.timer) { stopPlay(); render(); return; }
+  if (replay.k >= history.length) replay.k = 0;
+  replay.timer = setInterval(() => { if (replay.k >= history.length) { stopPlay(); render(); } else goTo(replay.k + 1); }, 800);
+  render();
+};
+$("rExit").onclick = () => { stopPlay(); replay = null; render(); };
+$("new").onclick = () => { stopPlay(); replay = null; newGame(); };
+$("mode").onchange = () => { stopPlay(); replay = null; newGame(); };
 function setView(d3) {
   document.body.classList.toggle("d3", d3); $("view").textContent = d3 ? "Flat" : "3D";
   try { localStorage.setItem("checkers-view", d3 ? "3d" : "flat"); } catch (e) {}
@@ -397,7 +430,7 @@ $("hint").onclick = () => {
   render();
 };
 $("undo").onclick = () => {
-  if (!human() && !over) return;
+  if (replay || (!human() && !over)) return;
   let h;
   if (twoP()) h = history.pop();                                   // one move back
   else do { h = history.pop(); } while (h && h.log.length % 2 === 1);   // back to before your last move
