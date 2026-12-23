@@ -77,11 +77,12 @@
   </div>
   <div class="row">
     <label for="level">Level</label>
+    <select id="mode"><option value="cpu" selected>vs Computer</option><option value="2p">Two players</option></select>
     <select id="level"><option value="2">Easy</option><option value="5" selected>Normal</option><option value="9">Hard</option></select>
     <button id="undo">Undo</button><button id="new">New game</button>
   </div>
   <div class="moves" id="moves"></div>
-  <p class="rules">You play the red pieces and move first. Captures are forced, multi-jumps continue,
+  <p class="rules">Red moves first (vs Computer, you are red). Captures are forced, multi-jumps continue,
     and a piece reaching the far row becomes a king (★) that moves both ways.</p>
 </div>
 <script>
@@ -193,12 +194,16 @@ function chooseMove(b, maxDepth) {
 // ---- game state and UI ----
 const $ = id => document.getElementById(id);
 let board, ids, turn, sel, partial, history, quietPlies, over, lastMove, log, note = "";
+const twoP = () => $("mode").value === "2p";
+const human = () => twoP() || turn === YOU;
+const sideName = t => t === YOU ? "Red" : "White";
 
 function newGame() {
   board = initial(); ids = new Array(64).fill(0);
   let n = 0; for (let s = 0; s < 64; s++) if (board[s]) ids[s] = ++n;
   turn = YOU; sel = -1; partial = []; history = []; quietPlies = 0; over = ""; lastMove = null; log = [];
-  note = "New game. Your move: pieces with a dashed ring can move.";
+  $("level").disabled = twoP();
+  note = twoP() ? "New two-player game. Red moves first." : "New game. Your move: pieces with a dashed ring can move.";
   buildPieces(); render();
 }
 
@@ -221,29 +226,37 @@ function commit(mv) {
   log.push(mv.path.map(num).join(mv.caps.length ? "x" : "-"));
   turn = -turn; sel = -1; partial = [];
   checkEnd(); render();
-  if (!over && turn === CPU) setTimeout(cpuTurn, 350);
+  if (!over && !human()) setTimeout(cpuTurn, 350);
 }
 
 function checkEnd() {
-  if (!legalMoves(board, turn).length) over = turn === YOU ? "The computer wins." : "You win! 🎉";
+  if (!legalMoves(board, turn).length)
+    over = twoP() ? sideName(-turn) + " wins! 🎉" : (turn === YOU ? "The computer wins." : "You win! 🎉");
   else if (quietPlies >= 80) over = "Draw: 40 moves each without a capture or a man moving.";
 }
 
 function cpuTurn() {
   $("status").textContent = "Computer is thinking…";
-  setTimeout(() => commit(chooseMove(board, +$("level").value)), 30);
+  setTimeout(() => { const mv = chooseMove(board, +$("level").value); hop(mv, 1, () => commit(mv)); }, 30);
+}
+
+function hop(mv, k, done) {      // walk a multi-jump through each landing square before committing it
+  if (k >= mv.path.length - 1) return done();
+  const el = $("pc" + ids[mv.path[0]]), at = mv.path[k];
+  el.style.transform = `translate(${(at & 7) * 100}%, ${(at >> 3) * 100}%)`;
+  setTimeout(() => hop(mv, k + 1, done), 260);
 }
 
 function candidates() {
   if (sel < 0) return [];
-  return legalMoves(board, YOU).filter(m => m.path[0] === sel && partial.every((s, i) => m.path[i+1] === s));
+  return legalMoves(board, turn).filter(m => m.path[0] === sel && partial.every((s, i) => m.path[i+1] === s));
 }
 
 function click(s) {
-  if (over || turn !== YOU) return;
-  const moves = legalMoves(board, YOU);
+  if (over || !human()) return;
+  const moves = legalMoves(board, turn);
   if (partial.length === 0 && moves.some(m => m.path[0] === s)) { sel = s; note = "Now click a yellow dot."; render(); return; }
-  if (partial.length === 0 && board[s] > 0) {
+  if (partial.length === 0 && board[s] * turn > 0) {
     note = moves[0].caps.length ? "You must capture: use a piece with a dashed ring." : "That piece can't move yet. Try one with a dashed ring.";
     sel = -1; render(); return;
   }
@@ -257,7 +270,7 @@ function click(s) {
 
 function render() {
   const bd = $("board"); bd.innerHTML = "";
-  const moves = turn === YOU && !over ? legalMoves(board, YOU) : [];
+  const moves = human() && !over ? legalMoves(board, turn) : [];
   const cands = candidates(), k = partial.length + 1;
   const targets = new Set(cands.map(m => m.path[k]));
   const movable = new Set(moves.map(m => m.path[0]));
@@ -282,7 +295,8 @@ function render() {
   }
   $("sYou").textContent = you; $("sCpu").textContent = cpu;
   const forced = moves.length && moves[0].caps.length;
-  $("status").textContent = over || (turn === YOU ? (note || (forced ? "Your move: you must capture." : "Your move.")) : "Computer is thinking…");
+  const who = twoP() ? sideName(turn) + " to move" : "Your move";
+  $("status").textContent = over || (human() ? (note || (forced ? who + ": you must capture." : who + ".")) : "Computer is thinking…");
   note = "";
   const ml = $("moves"); ml.innerHTML = "";
   for (let i = 0; i < log.length; i += 2)
@@ -291,13 +305,15 @@ function render() {
 }
 
 $("new").onclick = newGame;
+$("mode").onchange = newGame;
 $("undo").onclick = () => {
-  if (turn !== YOU && !over) return;
+  if (!human() && !over) return;
   let h;
-  do { h = history.pop(); } while (h && h.log.length % 2 === 1);   // back to before your last move
+  if (twoP()) h = history.pop();                                   // one move back
+  else do { h = history.pop(); } while (h && h.log.length % 2 === 1);   // back to before your last move
   if (!h) return;
   ({ board, ids, quietPlies, lastMove, log } = h);
-  turn = YOU; sel = -1; partial = []; over = ""; buildPieces(); render();
+  turn = h.log.length % 2 === 0 ? YOU : CPU; sel = -1; partial = []; over = ""; buildPieces(); render();
 };
 newGame();
 </script>
